@@ -5,13 +5,13 @@ stack: [pytest, scikit-learn, opencv-python, mediapipe]
 node_id: "adr:tests"
 tags: [testing, unit-tests, validation, accuracy]
 edges: []
-updated: 2026-11-04
+updated: 2026-11-11
 ---
 # Testing Protocol
 
 ## OVERVIEW
 
-`src/test_landmark_svm.py` covers landmark loading, wrist normalization, and SVM evaluation; `src/test_demo.py` covers prediction, no-hand frames, and webcam resource cleanup. No CI configuration is present; the local environment has no pytest installation.
+`src/test_landmark_svm.py` covers landmark loading and SVM evaluation; `src/test_demo.py` covers SVM/CNN checkpoint loading, saved-filename selection, all three live CNN input modes, confidence display, and mocked-camera cleanup; `src/test_hand_crop.py` covers shared padded crop bounds; `src/test_multimodal_cnn.py` covers image-only Kaggle discovery/splitting, Colab notebook wiring, and training utilities with small CPU models. Tests do not train EfficientNet or open a camera. No CI configuration is present; pytest is not installed in the local environment.
 
 ## COMMANDS
 
@@ -20,7 +20,8 @@ updated: 2026-11-04
 | Unit | `.venv/bin/python -m unittest discover -s src -p 'test_*.py' -v` | Verified local runner |
 | Project guidance | `pytest src/` | Listed in `AGENTS.md`; pytest is not installed in the current virtualenv |
 | Model accuracy (Phase A) | `notebooks/02_landmarks_svm.ipynb` | Run notebook cells; evaluation uses a stratified 20% holdout |
-| Manual visual | `python demo.py` | Implemented; requires a webcam and saved model artifact |
+| Model accuracy (Phase C) | `notebooks/03_cnn_efficientnet.ipynb`, `notebooks/04_cnn_libras_colab.ipynb` | Colab T4 three-variant comparison and image-only training from `data/cnn-libras` |
+| Manual visual | `python demo.py --model-name efficientnet_b0_image_only.pt` | Select a `.pt` or `.pkl` filename with `--model-name`; requires webcam and MediaPipe hand model |
 | Coverage | `pytest --cov=src --cov-report=term-missing src/` | Listed in `AGENTS.md`; pytest-cov is not declared or installed |
 
 ## MINIMUM COVERAGE
@@ -39,6 +40,7 @@ REQUIRED: Use Arrange-Act-Assert (AAA) structure in every unit test.
 REQUIRED: Mock `cv2.VideoCapture` and `mp.tasks.vision.HandLandmarker` in automated tests; never open a real camera.
 REQUIRED: Evaluate model accuracy on a stratified held-out split (20% of total samples per class).
 REQUIRED: Report per-class accuracy via confusion matrix for the class report.
+REQUIRED: Apply horizontal flips to CNN images and mirror the paired wrist-relative landmark x-coordinates.
 FORBIDDEN: Hardcoding expected pixel values or landmark coordinates as test assertions — use tolerance-based comparisons (`numpy.testing.assert_allclose`).
 FORBIDDEN: Tests that depend on execution order or share mutable global state.
 

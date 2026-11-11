@@ -22,7 +22,7 @@ Real-time LIBRAS static alphabet recognizer (21 letters; J and Z are motion-base
 | Phase | Input → Pipeline → Output | Where trained | Where runs |
 |---|---|---|---|
 | A | Webcam → MediaPipe 21-pt landmarks → wrist-normalize → SVM | Local CPU (`notebooks/02`) | Local CPU |
-| C | Webcam → MediaPipe bbox crop → EfficientNet-B0 | Google Colab T4 (`notebooks/03`) | Local CPU |
+| C | Webcam → MediaPipe bbox crop → EfficientNet-B0 | Colab T4: paired-data comparison (`notebooks/03`) and Kaggle image-only training (`notebooks/04`) | Local CPU |
 
 ---
 
@@ -79,9 +79,10 @@ with patch("cv2.VideoCapture") as mock_cap:
 cap = cv2.VideoCapture(0)  # PROHIBITED in pytest
 ```
 
-### EfficientNet training — REQUIRED
-- REQUIRED: Train `notebooks/03_cnn_efficientnet.ipynb` on **Google Colab (T4)**.
-- PROHIBITED: Running PyTorch EfficientNet training on local AMD GPU — ROCm instability causes silent failures.
+### EfficientNet training
+- REQUIRED: Run `notebooks/03_cnn_efficientnet.ipynb` and `notebooks/04_cnn_libras_colab.ipynb` on **Google Colab (T4)**.
+- REQUIRED: Keep notebook 04 image-only; `cnn-libras` has no MediaPipe landmark sidecars.
+- PROHIBITED: Train Phase C EfficientNet locally.
 
 ### Data augmentation for CNN — REQUIRED
 - REQUIRED: Include horizontal flip in training augmentation (supports both hands).

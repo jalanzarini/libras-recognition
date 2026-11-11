@@ -1,19 +1,19 @@
 ---
 doc_type: adr
 domain: architecture
-stack: [python, opencv, mediapipe, scikit-learn, pytorch, torchvision]
+stack: [python, opencv, mediapipe, scikit-learn, pytorch, torchvision, matplotlib]
 node_id: "adr:architecture"
 tags: [architecture, computer-vision, machine-learning, libras]
 edges:
   - relation: references
     target: "adr:tests"
-updated: 2026-11-04
+updated: 2026-11-11
 ---
 # Project Architecture
 
 ## OVERVIEW
 
-Current repository implements guided MediaPipe capture, Phase A RBF-SVM training, and local webcam inference through `demo.py`. Phase C EfficientNet training remains planned.
+Current repository implements guided MediaPipe capture, Phase A RBF-SVM training and webcam inference, plus two Phase C Colab experiments: a three-variant paired-data comparison and image-only Kaggle training. Saved SVM/CNN models run through the local CPU webcam demo.
 
 ## FOLDER STRUCTURE
 
@@ -33,9 +33,9 @@ libras-cv/
 
 - **Data layer** (`data/`): Local datasets, crop JPEGs, and landmark sidecars. PROHIBITED: committing image data to git.
 - **Collection layer** (`collect_data.py`): Implemented MediaPipe Tasks capture. Saves a clean hand crop and paired raw landmark JSON.
-- **Training layer** (`src/`, `notebooks/`): Phase A landmark extraction, wrist normalization, stratified SVM evaluation, and model saving implemented. Phase C EfficientNet training remains planned.
-- **Inference layer** (`demo.py`): Implemented local CPU inference; uses wrist-normalized MediaPipe landmarks and the saved RBF-SVM artifact.
-- **Shared utilities** (`src/`): Landmark sidecar handling, wrist normalization, dataset loading, SVM evaluation, and serialization.
+- **Training layer** (`src/`, `notebooks/`): Phase A SVM and Phase C image-only EfficientNet-B0, landmark-only MLP, and fused EfficientNet-B0/MLP pipelines implemented. Both Phase C experiments run on Colab T4; the `cnn-libras` notebook trains image-only because that dataset has no landmark sidecars.
+- **Inference layer** (`demo.py`): Loads an SVM or CNN by its filename in `models/` and runs it on local CPU. Image models use the MediaPipe hand crop; landmark inputs use wrist-relative coordinates.
+- **Shared utilities** (`src/`): Modality-specific and paired loading, wrist normalization, image and landmark classifiers, multimodal fusion, shared training/evaluation, Colab-local dataset staging, epoch progress reporting, best-checkpoint saving, and comparison plots.
 
 ## MODULES
 
@@ -43,8 +43,8 @@ libras-cv/
 |---|---|---|
 | collect_data | Webcam-guided crop collection | `collect_data.py` — implemented |
 | landmarks_svm | Landmark extraction, wrist normalization, SVM training | `src/landmark_svm.py`, `notebooks/02_landmarks_svm.ipynb` — implemented |
-| cnn_efficientnet | EfficientNet fine-tuning and evaluation | `notebooks/03_cnn_efficientnet.ipynb` — planned, absent |
-| demo | Live inference and OpenCV HUD | `demo.py` — implemented |
+| multimodal_cnn | Three-variant comparison and Kaggle image-only training | `src/multimodal_cnn.py`, `notebooks/03_cnn_efficientnet.ipynb`, `notebooks/04_cnn_libras_colab.ipynb` |
+| demo | Live SVM and CNN inference and OpenCV HUD | `demo.py` — select a saved artifact with `--model-name` |
 
 ## PATTERNS
 
@@ -71,11 +71,11 @@ cv2.imwrite(save_path, frame)
 | External Service / Component | Purpose | Connection / Authentication Method |
 |---|---|---|
 | MediaPipe Tasks Hand Landmarker | Hand detection + 21-point 3D landmark extraction | IMAGE mode for extraction and VIDEO mode for webcam inference; model cached in `~/.cache/libras-recognition/` |
-| Kaggle CLI | Download `cnn-libras` dataset | Command documented in README; no project loader is present |
-| Google Colab | Planned GPU training for EfficientNet-B0 (Phase C) | Colab T4; training notebook absent |
+| Kaggle CLI | Download `cnn-libras` dataset | Colab notebook 04 uses an API token from Colab Secrets and downloads to `/content/cnn-libras`; image loader in `src/multimodal_cnn.py` |
+| Google Colab | Phase C paired-data comparison and `cnn-libras` image-only training | T4 runtime; notebook 03 stages paired Drive data locally, notebook 04 downloads from Kaggle, and both save validation-improving checkpoints to Drive |
 | OpenCV VideoCapture | Webcam frame read + HUD rendering | Device index (`CAMERA_INDEX=0`) |
 | scikit-learn SVM | RBF classifier on wrist-relative landmark vectors | Local training utility; model saved to ignored `models/svm_model.pkl` |
-| PyTorch / torchvision | Planned EfficientNet-B0 fine-tuning | Dependencies declared; train on Colab T4; notebook and weights absent |
+| PyTorch / torchvision | EfficientNet-B0 image-only and fused models; landmark-only MLP | Phase C training runs on Colab T4; notebook 04 trains from Kaggle image splits |
 
 <!-- DOCUMENT MAP: omitted — this baseline ADR has exactly 1 edge. The ## REFERENCES section below carries the relation. -->
 

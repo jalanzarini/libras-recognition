@@ -23,6 +23,7 @@ import urllib.request
 from pathlib import Path
 
 from src.landmark_svm import save_landmark_points
+from src.hand_crop import DEFAULT_CROP_PADDING, get_hand_crop
 
 # ── Configuration ──────────────────────────────────────────────────────────────
 
@@ -30,8 +31,8 @@ from src.landmark_svm import save_landmark_points
 LETTERS = list("ABCDEFGILMNOPQRSTUVWY")
 
 SAMPLES_PER_LETTER = 50          # target frames per letter
-CROP_PADDING       = 30          # pixels of padding around the detected hand bbox
-OUTPUT_DIR         = os.path.join("data", "personal-updated")
+CROP_PADDING       = DEFAULT_CROP_PADDING
+OUTPUT_DIR         = os.path.join("data", "personal")
 CAMERA_INDEX       = 0           # change to 1, 2… if default webcam is wrong
 
 # ── MediaPipe setup ────────────────────────────────────────────────────────────
@@ -80,24 +81,6 @@ def draw_hand_landmarks(frame, hand_landmarks):
         cv2.line(frame, points[start], points[end], (0, 200, 0), 2)
     for point in points:
         cv2.circle(frame, point, 4, (0, 0, 255), -1)
-
-
-def get_hand_crop(frame, hand_landmarks, padding: int = CROP_PADDING):
-    """Return a cropped region around the detected hand (with padding).
-    Returns None if the bbox is degenerate."""
-    h, w = frame.shape[:2]
-    xs = [lm.x * w for lm in hand_landmarks]
-    ys = [lm.y * h for lm in hand_landmarks]
-
-    x_min = max(0, int(min(xs)) - padding)
-    y_min = max(0, int(min(ys)) - padding)
-    x_max = min(w, int(max(xs)) + padding)
-    y_max = min(h, int(max(ys)) + padding)
-
-    if x_max <= x_min or y_max <= y_min:
-        return None
-
-    return frame[y_min:y_max, x_min:x_max]
 
 
 def draw_overlay(frame, letter: str, captured: int, target: int, hand_detected: bool):
@@ -193,7 +176,9 @@ def collect_letter(cap, hand_landmarker, letter: str, out_dir: str, target: int)
                 print("   No hand detected — frame not saved.")
                 continue
 
-            crop = get_hand_crop(capture_frame, results.hand_landmarks[0])
+            crop = get_hand_crop(
+                capture_frame, results.hand_landmarks[0], padding=CROP_PADDING
+            )
             if crop is None:
                 print("   Hand crop is empty — frame not saved.")
                 continue

@@ -11,6 +11,7 @@ Index of project technical documentation for **libras-cv**. Use the links below 
 | [**ARCHITECTURE.md**](./adr/ARCHITECTURE.md) | Current implementation, planned components, and architecture constraints. | **Mandatory** |
 | [**TESTS.md**](./adr/TESTS.md) | Test status, documented targets, and testing guidance. | **Mandatory** |
 | [**landmark-svm.md**](./feature/landmark-svm.md) | Phase A landmark collection, SVM training, and live inference workflow. | Optional |
+| [**multimodal-cnn.md**](./feature/multimodal-cnn.md) | Phase C Colab training workflows and live CNN inference. | Optional |
 
 ## Recommended Reading Order
 
