@@ -7,7 +7,7 @@ Real-time Brazilian Sign Language (LIBRAS) static alphabet recognizer using Pyth
 | Phase | Approach | Status |
 |---|---|---|
 | A | MediaPipe hand landmarks → SVM | Implemented; latest personal-data run reached 96.67% holdout accuracy and 0.9666 macro-F1 on 1,050 samples |
-| C | Hand-crop pixels, wrist-relative landmarks, or both | Colab T4: three-variant comparison on paired data and image-only training on `data/cnn-libras` |
+| C | Hand-crop pixels, wrist-relative landmarks, or both | Colab T4 notebooks plus local CUDA/ROCm adaptations using `data/personal` and `data/cnn-libras` |
 
 ## Setup
 
@@ -45,6 +45,8 @@ kaggle datasets download -d williansoliveira/cnn-libras -p data/cnn-libras --unz
 | `notebooks/02_landmarks_svm.ipynb` | Phase A landmark extraction, evaluation, and SVM training |
 | `notebooks/03_cnn_efficientnet.ipynb` | Train image-only, landmark-only, and fused models; compare metrics on Colab T4 |
 | `notebooks/04_cnn_libras_colab.ipynb` | Train image-only EfficientNet from Kaggle's `cnn-libras` splits on Colab T4 |
+| `notebooks/03_cnn_efficientnet_local_gpu.ipynb` | Compare image-only, landmark-only, and fused models on a local CUDA/ROCm GPU using `data/personal`; writes `_local_gpu.pt` checkpoints |
+| `notebooks/04_cnn_libras_local_gpu.ipynb` | Train image-only EfficientNet on a local CUDA/ROCm GPU using `data/cnn-libras`; writes a distinct `_local_gpu.pt` checkpoint |
 
 ## Live Demo
 

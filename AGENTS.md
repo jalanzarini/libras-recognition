@@ -22,7 +22,7 @@ Real-time LIBRAS static alphabet recognizer (21 letters; J and Z are motion-base
 | Phase | Input → Pipeline → Output | Where trained | Where runs |
 |---|---|---|---|
 | A | Webcam → MediaPipe 21-pt landmarks → wrist-normalize → SVM | Local CPU (`notebooks/02`) | Local CPU |
-| C | Webcam → MediaPipe bbox crop → EfficientNet-B0 | Colab T4: paired-data comparison (`notebooks/03`) and Kaggle image-only training (`notebooks/04`) | Local CPU |
+| C | Webcam → MediaPipe bbox crop → EfficientNet-B0 | Colab T4 notebooks (`notebooks/03`, `notebooks/04`) and local GPU adaptations (`notebooks/03_cnn_efficientnet_local_gpu.ipynb`, `notebooks/04_cnn_libras_local_gpu.ipynb`) | Local CPU |
 
 ---
 
@@ -80,9 +80,9 @@ cap = cv2.VideoCapture(0)  # PROHIBITED in pytest
 ```
 
 ### EfficientNet training
-- REQUIRED: Run `notebooks/03_cnn_efficientnet.ipynb` and `notebooks/04_cnn_libras_colab.ipynb` on **Google Colab (T4)**.
-- REQUIRED: Keep notebook 04 image-only; `cnn-libras` has no MediaPipe landmark sidecars.
-- PROHIBITED: Train Phase C EfficientNet locally.
+- REQUIRED: Keep `notebooks/03_cnn_efficientnet.ipynb` and `notebooks/04_cnn_libras_colab.ipynb` on **Google Colab (T4)**.
+- OPTIONAL: Use `notebooks/03_cnn_efficientnet_local_gpu.ipynb` and `notebooks/04_cnn_libras_local_gpu.ipynb` with a local PyTorch CUDA or ROCm environment.
+- REQUIRED: Notebook 03 variants use paired data from `data/personal/`; notebook 04 remains image-only and uses `data/cnn-libras/` because it has no MediaPipe sidecars.
 
 ### Data augmentation for CNN — REQUIRED
 - REQUIRED: Include horizontal flip in training augmentation (supports both hands).

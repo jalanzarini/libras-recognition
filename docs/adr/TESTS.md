@@ -21,6 +21,7 @@ updated: 2026-11-11
 | Project guidance | `pytest src/` | Listed in `AGENTS.md`; pytest is not installed in the current virtualenv |
 | Model accuracy (Phase A) | `notebooks/02_landmarks_svm.ipynb` | Run notebook cells; evaluation uses a stratified 20% holdout |
 | Model accuracy (Phase C) | `notebooks/03_cnn_efficientnet.ipynb`, `notebooks/04_cnn_libras_colab.ipynb` | Colab T4 three-variant comparison and image-only training from `data/cnn-libras` |
+| Local GPU experiments | `notebooks/03_cnn_efficientnet_local_gpu.ipynb`, `notebooks/04_cnn_libras_local_gpu.ipynb` | Local CUDA/ROCm; notebook 03 reads `data/personal`, notebook 04 reads `data/cnn-libras` |
 | Manual visual | `python demo.py --model-name efficientnet_b0_image_only.pt` | Select a `.pt` or `.pkl` filename with `--model-name`; requires webcam and MediaPipe hand model |
 | Coverage | `pytest --cov=src --cov-report=term-missing src/` | Listed in `AGENTS.md`; pytest-cov is not declared or installed |
 
