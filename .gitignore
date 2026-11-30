@@ -3,13 +3,13 @@ data/cnn-libras/
 data/personal/
 
 # ── Trained models ────────────────────────────────────────────────────────────
-models/
-*.pkl
-*.pt
-*.pth
-*.onnx
-*.h5
-*.keras
+#models/
+#*.pkl
+#*.pt
+#*.pth
+#*.onnx
+#*.h5
+#*.keras
 
 # ── Python ────────────────────────────────────────────────────────────────────
 __pycache__/
