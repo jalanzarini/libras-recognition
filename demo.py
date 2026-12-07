@@ -1,4 +1,4 @@
-"""Run live Phase A sign prediction from a webcam."""
+"""Run live static-sign prediction from a webcam."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from src.landmark_svm import (
     LETTERS,
     normalize_landmarks,
 )
-from src.hand_crop import get_hand_crop
+from src.hand_crop import get_hand_crop, get_square_hand_crop
 
 
 CAMERA_INDEX = 0
@@ -31,6 +31,14 @@ CNN_MODEL_PATHS = {
     "multimodal": MODELS_DIR / "multimodal_cnn.pt",
 }
 MODEL_TYPES = ("svm", *CNN_MODEL_PATHS)
+HAND_LANDMARK_CONNECTIONS = (
+    (0, 1), (1, 2), (2, 3), (3, 4),
+    (0, 5), (5, 6), (6, 7), (7, 8),
+    (5, 9), (9, 10), (10, 11), (11, 12),
+    (9, 13), (13, 14), (14, 15), (15, 16),
+    (13, 17), (17, 18), (18, 19), (19, 20),
+    (0, 17),
+)
 
 
 @dataclass(frozen=True)
@@ -42,6 +50,7 @@ class CNNLiveModel:
     classes: tuple[str, ...]
     device: str = "cpu"
     image_transform: Callable | None = None
+    dataset_name: str | None = None
 
 
 def load_model(model_path: Path | str = DEFAULT_MODEL_PATH):
@@ -174,7 +183,22 @@ def load_cnn_model(
             image_size=image_size, pretrained=True
         )
 
-    return CNNLiveModel(model, model_type, classes, image_transform=image_transform)
+    checkpoint_metrics = checkpoint.get("metrics")
+    dataset_name = (
+        checkpoint_metrics.get("dataset")
+        if isinstance(checkpoint_metrics, dict)
+        else None
+    )
+    if dataset_name is None and "cnn_libras" in model_path.stem:
+        dataset_name = "cnn-libras"
+
+    return CNNLiveModel(
+        model,
+        model_type,
+        classes,
+        image_transform=image_transform,
+        dataset_name=dataset_name,
+    )
 
 
 def load_named_model(model_path: Path | str):
@@ -222,6 +246,7 @@ def predict_cnn_sign(
     live_model: CNNLiveModel,
     landmarks,
     frame=None,
+    show_input_crop: bool = False,
 ) -> tuple[str, float] | None:
     """Predict a class and confidence from the selected CNN input modalities."""
     import torch
@@ -231,9 +256,15 @@ def predict_cnn_sign(
     if live_model.model_type != "landmarks_only":
         if frame is None:
             raise ValueError(f"{live_model.model_type} inference requires a video frame")
-        crop = get_hand_crop(frame, landmarks)
+        crop = (
+            get_square_hand_crop(frame, landmarks)
+            if live_model.dataset_name == "cnn-libras"
+            else get_hand_crop(frame, landmarks)
+        )
         if crop is None:
             return None
+        if show_input_crop:
+            cv2.imshow("CNN input crop (before resize/normalize)", crop)
         if live_model.image_transform is None:
             raise ValueError(f"{live_model.model_type} model has no image transform")
         image_rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
@@ -256,6 +287,42 @@ def predict_cnn_sign(
     return live_model.classes[class_index], confidence
 
 
+def draw_hand_landmarks(
+    frame,
+    landmarks,
+    show_indices: bool = False,
+) -> None:
+    """Draw MediaPipe's 21-point hand skeleton on the camera frame."""
+    height, width = frame.shape[:2]
+    points = [
+        (
+            min(max(int(round(landmark.x * width)), 0), width - 1),
+            min(max(int(round(landmark.y * height)), 0), height - 1),
+        )
+        for landmark in landmarks
+    ]
+    if len(points) != 21:
+        return
+
+    line_thickness = max(2, round(min(height, width) / 240))
+    point_radius = max(3, round(min(height, width) / 150))
+    for start, end in HAND_LANDMARK_CONNECTIONS:
+        cv2.line(
+            frame, points[start], points[end], (255, 190, 40),
+            line_thickness, cv2.LINE_AA,
+        )
+
+    for index, point in enumerate(points):
+        color = (0, 170, 255) if index == 0 else (80, 255, 170)
+        cv2.circle(frame, point, point_radius, color, -1, cv2.LINE_AA)
+        cv2.circle(frame, point, point_radius, (15, 25, 35), 1, cv2.LINE_AA)
+        if show_indices:
+            cv2.putText(
+                frame, str(index), (point[0] + point_radius, point[1] - point_radius),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1, cv2.LINE_AA,
+            )
+
+
 def run_demo(
     camera_index: int = CAMERA_INDEX,
     model_path: Path | str | None = None,
@@ -263,6 +330,8 @@ def run_demo(
     model_type: str = "svm",
     model_name: str | None = None,
     models_dir: Path | str = MODELS_DIR,
+    show_landmark_indices: bool = False,
+    show_input_crop: bool = False,
 ) -> None:
     """Show live predictions until q or Escape is pressed."""
     if model_name is not None:
@@ -278,6 +347,8 @@ def run_demo(
             if model_type == "svm"
             else load_cnn_model(model_path, model_type)
         )
+    dataset_label = f", dataset={model.dataset_name}" if isinstance(model, CNNLiveModel) and model.dataset_name else ""
+    print(f"Using model: {model_path} ({model_type}{dataset_label})")
     capture = cv2.VideoCapture(camera_index)
     landmarker = None
     try:
@@ -301,12 +372,14 @@ def run_demo(
             result = landmarker.detect_for_video(to_mp_image(frame), timestamp_ms)
 
             if result.hand_landmarks:
+                hand_landmarks = result.hand_landmarks[0]
                 if model_type == "svm":
-                    label = predict_sign(model, result.hand_landmarks[0])
+                    label = predict_sign(model, hand_landmarks)
                     message, color = f"LIBRAS: {label}", (0, 220, 0)
                 else:
                     prediction = predict_cnn_sign(
-                        model, result.hand_landmarks[0], frame
+                        model, hand_landmarks, frame,
+                        show_input_crop=show_input_crop,
                     )
                     if prediction is None:
                         message, color = "Hand crop unavailable", (0, 0, 255)
@@ -314,6 +387,9 @@ def run_demo(
                         label, confidence = prediction
                         message = f"{model_type}: {label} ({confidence:.0%})"
                         color = (0, 220, 0)
+                draw_hand_landmarks(
+                    frame, hand_landmarks, show_indices=show_landmark_indices
+                )
             else:
                 message, color = "No hand detected", (0, 0, 255)
 
@@ -378,6 +454,16 @@ def main() -> None:
         help="list available filenames under models/ and exit",
     )
     parser.add_argument(
+        "--show-landmark-indices",
+        action="store_true",
+        help="draw each MediaPipe landmark index beside its point",
+    )
+    parser.add_argument(
+        "--show-input-crop",
+        action="store_true",
+        help="show the clean image crop passed to image-based CNN models",
+    )
+    parser.add_argument(
         "--hand-model",
         type=Path,
         default=DEFAULT_HAND_LANDMARKER_MODEL,
@@ -396,6 +482,8 @@ def main() -> None:
         hand_landmarker_model_path=args.hand_model,
         model_type=args.model_type or "svm",
         model_name=args.model_name,
+        show_landmark_indices=args.show_landmark_indices,
+        show_input_crop=args.show_input_crop,
     )
 
 

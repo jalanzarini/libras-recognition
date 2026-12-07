@@ -23,12 +23,17 @@ pip install -r requirements.txt
 ## Data Collection
 
 ```bash
-# Record all letters (50 samples each, ~20 min)
+# Add 50 new samples for every letter (existing files are preserved)
 python collect_data.py
 
-# Resume from a specific letter
+# Add 20 new samples for G only
+python collect_data.py G --count 20
+
+# Add the default 50 new samples for G only
 python collect_data.py G
 ```
+
+Sample numbering continues after the highest existing image or landmark sidecar index. Press `r` to discard only the current run's captures; previously collected samples remain untouched.
 
 ## Dataset (cnn-libras)
 
@@ -75,6 +80,6 @@ The Phase C modes display prediction confidence and run on CPU. Notebook 04 save
 | Key | Action |
 |---|---|
 | `SPACE` | Capture frame |
-| `n` | Skip to next letter |
-| `r` | Restart current letter |
+| `n` | Skip the current letter and move to the next selected letter |
+| `r` | Discard this run's captures for the current letter and start that batch over |
 | `q` | Quit |

@@ -1,0 +1,22 @@
+{
+  "source": "/home/jalanzarini/Projects/libras-recognition/data/personal",
+  "seed": 42,
+  "split": {
+    "train_originals": 931,
+    "validation": 199,
+    "test": 200
+  },
+  "augmentation": {
+    "copies_per_training_image": 3,
+    "training_variants": [
+      "mild brightness/contrast/color jitter",
+      "mild gamma and sensor noise",
+      "very slight blur"
+    ],
+    "geometric_transforms": [],
+    "validation_and_test_augmented": false,
+    "landmark_sidecars_changed": false,
+    "horizontal_flip": "applied online by the training notebook with matching landmark x reflection"
+  },
+  "training_images_after_augmentation": 3724
+}

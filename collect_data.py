@@ -5,7 +5,7 @@ Guided webcam script to record personal hand-sign samples.
 
 Controls:
   SPACE   → capture current frame
-  n       → skip to next letter (or finish early for current letter)
+  n       → skip to next selected letter (or finish the selected letter)
   r       → restart current letter (discard captured frames this run)
   q       → quit immediately
 
@@ -14,13 +14,15 @@ Output:
   data/personal/<LETTER>/frame_XXXX.landmarks.json (raw MediaPipe landmarks)
 """
 
-import mediapipe as mp
-import cv2
+import argparse
 import os
 import sys
 import time
 import urllib.request
 from pathlib import Path
+
+import cv2
+import mediapipe as mp
 
 from src.landmark_svm import save_landmark_points
 from src.hand_crop import DEFAULT_CROP_PADDING, get_hand_crop
@@ -30,7 +32,7 @@ from src.hand_crop import DEFAULT_CROP_PADDING, get_hand_crop
 # LIBRAS static alphabet (J and Z require motion — Phase 2)
 LETTERS = list("ABCDEFGILMNOPQRSTUVWY")
 
-SAMPLES_PER_LETTER = 50          # target frames per letter
+DEFAULT_SAMPLES_TO_ADD = 50      # new frames captured for each selected letter
 CROP_PADDING       = DEFAULT_CROP_PADDING
 OUTPUT_DIR         = os.path.join("data", "personal")
 CAMERA_INDEX       = 0           # change to 1, 2… if default webcam is wrong
@@ -109,8 +111,20 @@ def draw_overlay(frame, letter: str, captured: int, target: int, hand_detected: 
     cv2.putText(frame, text, (15, h - 15),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 1, cv2.LINE_AA)
 
-    cv2.putText(frame, "SPACE: capture | n: next | r: restart | q: quit",
+    cv2.putText(frame, "SPACE: capture | n: next/finish | r: restart | q: quit",
                 (15, h - 40), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (180, 180, 180), 1, cv2.LINE_AA)
+
+
+def next_sample_index(out_dir: str) -> int:
+    """Return an index beyond every existing image or landmark sidecar."""
+    indices = []
+    for path in Path(out_dir).iterdir():
+        if not path.name.startswith("frame_"):
+            continue
+        index_text = path.name[len("frame_"):].split(".", 1)[0]
+        if index_text.isdigit():
+            indices.append(int(index_text))
+    return max(indices, default=-1) + 1
 
 
 def collect_letter(cap, hand_landmarker, letter: str, out_dir: str, target: int) -> bool:
@@ -118,12 +132,12 @@ def collect_letter(cap, hand_landmarker, letter: str, out_dir: str, target: int)
     Returns True → next letter, False → quit."""
     os.makedirs(out_dir, exist_ok=True)
 
-    existing   = [f for f in os.listdir(out_dir) if f.startswith("frame_") and f.endswith(".jpg")]
-    frame_idx  = len(existing)
+    frame_idx  = next_sample_index(out_dir)
     captured   = 0
+    saved_paths = []
     last_timestamp_ms = 0
 
-    print(f"\n── Letter '{letter}' ──  target: {target}  (already have: {frame_idx})")
+    print(f"\n── Letter '{letter}' ──  new samples to capture: {target}")
     print("   Show your hand and press SPACE to capture.")
 
     while captured < target:
@@ -162,13 +176,12 @@ def collect_letter(cap, hand_landmarker, letter: str, out_dir: str, target: int)
         if key == ord("r"):
             # Discard frames captured in this run only
             print(f"   Restarting '{letter}'. Removing {captured} frame(s) from this run.")
-            for i in range(frame_idx, frame_idx + captured):
-                path = os.path.join(out_dir, f"frame_{i:04d}.jpg")
-                if os.path.exists(path):
-                    os.remove(path)
-            existing  = [f for f in os.listdir(out_dir) if f.startswith("frame_") and f.endswith(".jpg")]
-            frame_idx = len(existing)
-            captured  = 0
+            for image_path, landmarks_path in saved_paths:
+                image_path.unlink(missing_ok=True)
+                landmarks_path.unlink(missing_ok=True)
+            saved_paths.clear()
+            frame_idx = next_sample_index(out_dir)
+            captured = 0
             continue
 
         if key == ord(" "):
@@ -184,14 +197,18 @@ def collect_letter(cap, hand_landmarker, letter: str, out_dir: str, target: int)
                 continue
 
             save_path = os.path.join(out_dir, f"frame_{frame_idx:04d}.jpg")
+            image_path = Path(save_path)
+            landmarks_path = image_path.with_suffix(".landmarks.json")
             if not cv2.imwrite(save_path, crop):
                 print(f"   Could not save {save_path}.")
                 continue
             try:
                 save_landmark_points(save_path, results.hand_landmarks[0])
             except Exception:
-                os.remove(save_path)
+                image_path.unlink(missing_ok=True)
+                landmarks_path.unlink(missing_ok=True)
                 raise
+            saved_paths.append((image_path, landmarks_path))
             captured  += 1
             frame_idx += 1
             print(f"   Saved {save_path}  [{captured}/{target}]")
@@ -232,26 +249,45 @@ def print_summary():
     for letter in LETTERS:
         d     = os.path.join(OUTPUT_DIR, letter)
         count = len([f for f in os.listdir(d) if f.endswith(".jpg")]) if os.path.isdir(d) else 0
-        mark  = "✓" if count >= SAMPLES_PER_LETTER else f"⚠  {count}/{SAMPLES_PER_LETTER}"
-        print(f"   {letter}: {mark}")
+        print(f"   {letter}: {count} samples")
         total += count
     print(f"\n   Total images: {total}")
     print("─" * 57 + "\n")
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Capture additional paired hand crops and MediaPipe landmarks."
+    )
+    parser.add_argument(
+        "letter",
+        nargs="?",
+        type=str.upper,
+        choices=LETTERS,
+        help="capture only this letter; omit to capture all letters",
+    )
+    parser.add_argument(
+        "--count",
+        type=int,
+        default=DEFAULT_SAMPLES_TO_ADD,
+        help=f"new samples to capture per selected letter (default: {DEFAULT_SAMPLES_TO_ADD})",
+    )
+    args = parser.parse_args()
+    if args.count <= 0:
+        parser.error("--count must be greater than zero")
+    return args
+
+
 def main():
+    args = parse_args()
+    selected_letters = [args.letter] if args.letter else LETTERS
+
     print("=" * 57)
     print("  LIBRAS Data Collector")
-    print(f"  Letters : {' '.join(LETTERS)}")
-    print(f"  Target  : {SAMPLES_PER_LETTER} samples per letter")
+    print(f"  Letters : {' '.join(selected_letters)}")
+    print(f"  Add     : {args.count} samples per selected letter")
     print(f"  Output  : {os.path.abspath(OUTPUT_DIR)}")
     print("=" * 57)
-
-    # Optional CLI arg: start from a specific letter, e.g. `python collect_data.py G`
-    start_letter = sys.argv[1].upper() if len(sys.argv) > 1 else None
-    if start_letter and start_letter not in LETTERS:
-        print(f"[ERROR] '{start_letter}' not in letter list: {LETTERS}")
-        sys.exit(1)
 
     model_path = ensure_hand_landmarker_model()
     options = mp.tasks.vision.HandLandmarkerOptions(
@@ -269,28 +305,14 @@ def main():
         sys.exit(1)
 
     with mp.tasks.vision.HandLandmarker.create_from_options(options) as hand_landmarker:
-        skipping = start_letter is not None
-
-        for letter in LETTERS:
-            if skipping:
-                if letter == start_letter:
-                    skipping = False
-                else:
-                    continue
-
+        for letter in selected_letters:
             out_dir  = os.path.join(OUTPUT_DIR, letter)
             os.makedirs(out_dir, exist_ok=True)
-
-            # Skip letters that are already complete
-            existing = [f for f in os.listdir(out_dir) if f.startswith("frame_") and f.endswith(".jpg")]
-            if len(existing) >= SAMPLES_PER_LETTER:
-                print(f"   '{letter}' already has {len(existing)} samples — skipping.")
-                continue
 
             if not show_countdown(cap, letter):
                 break
 
-            if not collect_letter(cap, hand_landmarker, letter, out_dir, SAMPLES_PER_LETTER):
+            if not collect_letter(cap, hand_landmarker, letter, out_dir, args.count):
                 break
 
     cap.release()

@@ -18,10 +18,42 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 PERSONAL_REPORTS = ROOT / "models/local_gpu/personal"
+PERSONAL_AUGMENTED_REPORTS = ROOT / "models/local_gpu/personal-augmented"
+PERSONAL_AUGMENTED_DATA = ROOT / "data/personal-augmented"
 LIBRAS_REPORTS = ROOT / "models/local_gpu/cnn-libras"
 OUT = ROOT / "presentations/model-results.html"
 
 personal = json.loads((PERSONAL_REPORTS / "model_comparison.json").read_text())
+personal_augmented = json.loads(
+    (PERSONAL_AUGMENTED_REPORTS / "model_comparison.json").read_text()
+)
+augmentation_summary = json.loads(
+    (PERSONAL_AUGMENTED_DATA / "augmentation_summary.json").read_text()
+)
+augmentation_manifest = pd.read_csv(
+    PERSONAL_AUGMENTED_DATA / "augmentation_manifest.csv"
+)
+original_samples = augmentation_manifest[
+    augmentation_manifest["variant"] == "original"
+]
+class_counts = original_samples.groupby("label").size()
+class_count_distribution = class_counts.value_counts().sort_index()
+class_distribution_text = " · ".join(
+    f"{letters} letters × {samples}"
+    for samples, letters in class_count_distribution.items()
+)
+class_distribution_cards = "".join(
+    f'<div class="kpi"><strong>{letters}</strong><span>letters × {samples} pairs</span></div>'
+    for samples, letters in class_count_distribution.items()
+)
+class_distribution_columns = max(len(class_count_distribution), 1)
+augmentation_split = augmentation_summary["split"]
+original_sample_count = sum(augmentation_split.values())
+class_count = original_samples["label"].nunique()
+augmented_train_count = augmentation_summary["training_images_after_augmentation"]
+augmentation_copies = augmentation_summary["augmentation"][
+    "copies_per_training_image"
+]
 libras = json.loads((LIBRAS_REPORTS / "cnn_libras_metrics.json").read_text())
 
 COLORS = {
@@ -54,7 +86,8 @@ def as_svg(fig: plt.Figure) -> str:
     fig.savefig(buffer, format="svg", transparent=True, bbox_inches="tight")
     plt.close(fig)
     value = buffer.getvalue()
-    return value[value.index("<svg"):]
+    svg = value[value.index("<svg"):]
+    return "\n".join(line.rstrip() for line in svg.splitlines()) + "\n"
 
 
 def personal_metrics_chart() -> str:
@@ -103,6 +136,54 @@ def personal_training_chart() -> str:
     return as_svg(fig)
 
 
+def augmented_metrics_chart() -> str:
+    names = ["Image only", "Landmarks only", "Multimodal"]
+    keys = ["image_only", "landmarks_only", "multimodal"]
+    accuracy = [personal_augmented[k]["test"]["accuracy"] * 100 for k in keys]
+    macro_f1 = [personal_augmented[k]["test"]["macro_f1"] * 100 for k in keys]
+    fig, ax = plt.subplots(figsize=(8.7, 3.6))
+    x = range(len(names))
+    width = 0.32
+    bars_a = ax.bar([i - width / 2 for i in x], accuracy, width, label="Accuracy", color="#4bd6c4")
+    bars_f = ax.bar([i + width / 2 for i in x], macro_f1, width, label="Macro-F1", color="#a995ff")
+    ax.set_ylim(0, 108)
+    ax.set_ylabel("Held-out test score (%)")
+    ax.set_xticks(list(x), names)
+    ax.grid(axis="y", color=COLORS["grid"], alpha=0.75, linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, ncols=2, loc="upper left")
+    ax.bar_label(bars_a, fmt="%.1f", padding=3, color=COLORS["paper"], fontsize=9)
+    ax.bar_label(bars_f, fmt="%.1f", padding=3, color=COLORS["paper"], fontsize=9)
+    fig.tight_layout()
+    return as_svg(fig)
+
+
+def augmented_training_chart() -> str:
+    fig, axes = plt.subplots(1, 2, figsize=(10.5, 3.7))
+    labels = {
+        "image_only": "Image only",
+        "landmarks_only": "Landmarks only",
+        "multimodal": "Multimodal",
+    }
+    for key, label in labels.items():
+        history = pd.read_csv(
+            PERSONAL_AUGMENTED_REPORTS / f"{key}_training_history.csv"
+        )
+        color = COLORS[key]
+        axes[0].plot(history["epoch"], history["validation_macro_f1"], color=color, linewidth=2.3, label=label)
+        axes[1].plot(history["epoch"], history["validation_loss"], color=color, linewidth=2.3, label=label)
+    axes[0].set(title="Validation macro-F1", xlabel="Epoch", ylabel="Score", ylim=(0, 1.05))
+    axes[1].set(title="Validation loss", xlabel="Epoch", ylabel="Cross-entropy")
+    for ax in axes:
+        ax.grid(color=COLORS["grid"], alpha=0.75, linewidth=0.8)
+        ax.set_axisbelow(True)
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.legend(frameon=False, fontsize=8)
+    fig.tight_layout()
+    return as_svg(fig)
+
+
 def libras_training_chart() -> str:
     history = pd.read_csv(LIBRAS_REPORTS / "cnn_libras_training_history.csv")
     fig, axes = plt.subplots(1, 2, figsize=(9.0, 3.3))
@@ -128,6 +209,8 @@ def pct(value: float) -> str:
 
 personal_chart = personal_metrics_chart()
 personal_curves = personal_training_chart()
+augmented_chart = augmented_metrics_chart()
+augmented_curves = augmented_training_chart()
 libras_curves = libras_training_chart()
 
 rows = []
@@ -137,12 +220,51 @@ for key, label, model_name in (
     ("multimodal", "Multimodal", "EfficientNet-B0 + MLP"),
 ):
     metrics = personal[key]["test"]
-    correct = round(metrics["accuracy"] * sum(map(sum, metrics["confusion_matrix"])))
+    test_count = sum(map(sum, metrics["confusion_matrix"]))
+    correct = round(metrics["accuracy"] * test_count)
     rows.append(
         f'<tr><td><span class="dot {key}"></span>{label}</td><td>{model_name}</td>'
-        f'<td>{correct}/158</td><td>{pct(metrics["accuracy"])}</td>'
+        f'<td>{correct}/{test_count}</td><td>{pct(metrics["accuracy"])}</td>'
         f'<td>{pct(metrics["macro_f1"])}</td></tr>'
     )
+
+augmented_rows = []
+cross_model_rows = [
+    '<tr><td>SVM · landmarks</td><td class="teal"><b>96.67%</b></td><td>210 holdout · prior 1,050-pair run</td></tr>'
+]
+for key, label, model_name, color in (
+    ("image_only", "Image only", "EfficientNet-B0", "teal"),
+    ("landmarks_only", "Landmarks only", "MLP on 63 features", "coral"),
+    ("multimodal", "Multimodal", "EfficientNet-B0 + MLP", "violet"),
+):
+    metrics = personal_augmented[key]["test"]
+    test_count = sum(map(sum, metrics["confusion_matrix"]))
+    correct = round(metrics["accuracy"] * test_count)
+    augmented_rows.append(
+        f'<tr><td><span class="dot {key}"></span>{label}</td><td>{model_name}</td>'
+        f'<td>{correct}/{test_count}</td><td>{pct(metrics["accuracy"])}</td>'
+        f'<td>{pct(metrics["macro_f1"])}</td></tr>'
+    )
+    cross_model_rows.append(
+        f'<tr><td>{label} · personal augmented</td><td class="{color}"><b>{pct(metrics["accuracy"])}</b></td>'
+        f'<td>{test_count} held-out test</td></tr>'
+    )
+
+for key, label, color in (
+    ("image_only", "Image only", "teal"),
+    ("landmarks_only", "Landmarks only", "coral"),
+    ("multimodal", "Multimodal", "violet"),
+):
+    metrics = personal[key]["test"]
+    test_count = sum(map(sum, metrics["confusion_matrix"]))
+    cross_model_rows.insert(
+        1 + (0 if key == "image_only" else 1 if key == "landmarks_only" else 2),
+        f'<tr><td>{label} · original personal</td><td class="{color}"><b>{pct(metrics["accuracy"])}</b></td>'
+        f'<td>{test_count} held-out test · 1,050-pair run</td></tr>'
+    )
+cross_model_rows.append(
+    '<tr><td>Image-only · cnn-libras</td><td class="gold"><b>100.00%</b></td><td>11,548 source test</td></tr>'
+)
 
 html = f'''<!doctype html>
 <html lang="en">
@@ -173,13 +295,13 @@ table{{width:100%;border-collapse:collapse;font-size:clamp(11px,.96vw,15px);marg
 <section class="slide cover active" data-note="Frame this as a static alphabet classifier: 21 letters are included. J and Z require motion and are outside this experiment.">
   <div class="glow"></div><div class="cover-mark"></div><div class="top"><b>LIBRAS RECOGNITION</b><span>RESULTS · 2026</span></div>
   <div class="cover-content"><div class="eyebrow">Computer vision · Phase A + Phase C</div><h1>From hand landmarks to multimodal sign classification</h1>
-  <p class="lead">A results review of five trained classifiers across personal recordings and the cnn-libras image dataset.</p>
-  <div class="chips"><span class="chip">21 static letters</span><span class="chip">5 classifier approaches</span><span class="chip">2 datasets</span><span class="chip">SVM + CNN</span></div>
+  <p class="lead">A results review of eight reported model runs across the original and expanded personal data and the cnn-libras image dataset.</p>
+  <div class="chips"><span class="chip">21 static letters</span><span class="chip">8 model runs</span><span class="chip">1,330 personal pairs</span><span class="chip">SVM + CNN</span></div>
   <div class="tagline">Project model review</div></div><div class="footer-label">Static alphabet only · J and Z excluded</div>
 </section>
 
 <section class="slide" data-note="The project compares distinct representations, not only model families. The SVM and landmark MLP see normalized coordinates; EfficientNet sees hand-crop pixels; the fused network receives both. The cnn-libras dataset has no landmark sidecars, so its run is image-only.">
-  <div class="top"><b>01 · INPUT REPRESENTATIONS</b><span>Five runs · three model families</span></div><h2>One alphabet. Three ways to represent a hand.</h2>
+  <div class="top"><b>01 · INPUT REPRESENTATIONS</b><span>Eight reported runs · five approach types</span></div><h2>One alphabet. Three ways to represent a hand.</h2>
   <div class="flow">
     <div class="flowbox"><div class="step">01 · landmarks</div><strong>MediaPipe hand points</strong><small>21 points × x, y, z coordinates</small></div>
     <div class="flowbox"><div class="step">02 · normalize</div><strong>Wrist-relative vector</strong><small>Subtract wrist; flatten to 63 values</small></div>
@@ -193,8 +315,8 @@ table{{width:100%;border-collapse:collapse;font-size:clamp(11px,.96vw,15px);marg
   </div><div class="footer-label">Phase A = landmark SVM · Phase C = learned image / fusion models</div>
 </section>
 
-<section class="slide" data-note="The SVM input is not a raw image. Wrist-relative normalization reduces translation and handedness sensitivity. StandardScaler and the SVC are one sklearn pipeline; the RBF kernel creates nonlinear decision boundaries. The final artifact is refit on all 1,050 personal samples after selection.">
-  <div class="top"><b>02 · PHASE A</b><span>Landmark SVM</span></div><h2>Compact model. Explicit hand geometry.</h2>
+<section class="slide" data-note="The SVM input is not a raw image. Wrist-relative normalization reduces translation and handedness sensitivity. StandardScaler and the SVC are one sklearn pipeline; the RBF kernel creates nonlinear decision boundaries. This recorded run used 1,050 personal samples. The current 1,330-pair set has not yet been evaluated with a new SVM holdout.">
+  <div class="top"><b>02 · PHASE A</b><span>Landmark SVM · prior 1,050-pair run</span></div><h2>Compact model. Explicit hand geometry.</h2>
   <div class="grid two" style="margin-top:.4rem;align-items:center">
     <div>
       <div class="flow" style="grid-template-columns:1fr 1fr;max-width:560px">
@@ -209,12 +331,12 @@ table{{width:100%;border-collapse:collapse;font-size:clamp(11px,.96vw,15px);marg
       <div class="kpis"><div class="kpi"><strong>96.66%</strong><span>Macro-F1</span></div><div class="kpi"><strong>210</strong><span>Holdout samples</span></div><div class="kpi"><strong>1,050</strong><span>Final refit samples</span></div></div>
     </div>
   </div>
-  <div class="callout" style="margin-top:1rem">Evaluation note: the holdout score was used to choose between model versions; the selected SVM was then refit on all samples. Treat 96.67% as a model-selection score, not a final independent test.</div>
+  <div class="callout" style="margin-top:1rem">Evaluation note: this holdout selected the SVM version, then the model was refit on all 1,050 samples. The expanded 1,330-pair set has not yet been evaluated in Phase A.</div>
   <div class="footer-label">Source: Phase A training record · models/svm_model.pkl</div>
 </section>
 
-<section class="slide" data-note="All three personal-data neural models use the same 1,050 paired samples and the same stratified split. Image and fusion branches use pretrained EfficientNet-B0. The landmark-only branch is an MLP. Validation macro-F1 controls checkpoint selection and early stopping; the final scores come from the held-out 158-sample test partition.">
-  <div class="top"><b>03 · PERSONAL DATA</b><span>Notebook 03 · local GPU</span></div><h2>One shared split. Three neural approaches.</h2>
+<section class="slide" data-note="These are the original personal-data neural runs on 1,050 paired samples. Image and fusion branches use pretrained EfficientNet-B0. The landmark-only branch is an MLP. Validation macro-F1 controls checkpoint selection and early stopping; final scores come from the held-out 158-sample test partition. The expanded and augmented run appears later in the deck.">
+  <div class="top"><b>03 · PERSONAL DATA</b><span>Notebook 03 · original 1,050-pair run</span></div><h2>One shared split. Three neural approaches.</h2>
   <div class="grid two" style="margin-top:.55rem;align-items:stretch">
     <div class="card"><div class="eyebrow">Paired personal dataset</div><h3>1,050 image + landmark pairs</h3>
       <div class="flow" style="grid-template-columns:repeat(3,1fr)">
@@ -232,10 +354,10 @@ table{{width:100%;border-collapse:collapse;font-size:clamp(11px,.96vw,15px);marg
 </section>
 
 <section class="slide" data-note="Read the gap in both accuracy and macro-F1. Image-only and multimodal are close; on this test partition multimodal adds one correct prediction. The landmark-only MLP gets 40 of 158 correct, substantially below the image models. These scores apply to this personal capture setup and split.">
-  <div class="top"><b>04 · PERSONAL DATA RESULTS</b><span>Held-out test · n=158 per model</span></div><h2>Image features carry most of the signal.</h2>
+  <div class="top"><b>04 · PERSONAL DATA RESULTS</b><span>Original run · held-out test n=158</span></div><h2>Image features carry most of the signal.</h2>
   <div class="grid two" style="grid-template-columns:1.2fr .8fr;align-items:center;gap:1.35rem">
     <div class="chart-card"><div class="chart">{personal_chart}</div></div>
-    <div class="card"><div class="eyebrow">Test metrics</div><table><thead><tr><th>Approach</th><th>Correct</th><th>Accuracy</th><th>Macro-F1</th></tr></thead><tbody>{''.join(rows)}</tbody></table>
+    <div class="card"><div class="eyebrow">Test metrics</div><table><thead><tr><th>Approach</th><th>Model</th><th>Correct</th><th>Accuracy</th><th>Macro-F1</th></tr></thead><tbody>{''.join(rows)}</tbody></table>
       <div class="callout" style="margin-top:1rem">Multimodal beats image-only by <b>1 sample</b> on this test split.</div>
     </div>
   </div><div class="footer-label">All three evaluated on the same 158 held-out images</div>
@@ -253,7 +375,7 @@ table{{width:100%;border-collapse:collapse;font-size:clamp(11px,.96vw,15px);marg
 </section>
 
 <section class="slide" data-note="These curves show validation behavior from the recorded runs. The validation data selected checkpoints; the test partition was evaluated after selection. Do not interpret a smooth curve or near-perfect validation as proof of performance on new signers or sessions.">
-  <div class="top"><b>06 · TRAINING DYNAMICS</b><span>Notebook 03 · validation curves</span></div><h2>Training separates the image branches early.</h2>
+  <div class="top"><b>06 · TRAINING DYNAMICS</b><span>Notebook 03 · original dataset</span></div><h2>Training separates the image branches early.</h2>
   <div class="chart-card"><div class="chart">{personal_curves}</div></div>
   <div class="grid three" style="margin-top:.8rem">
     <div class="card small"><span class="dot image_only"></span>Image-only best epoch: <b>{personal['image_only']['training_history']['best_epoch']}</b></div>
@@ -262,8 +384,48 @@ table{{width:100%;border-collapse:collapse;font-size:clamp(11px,.96vw,15px);marg
   </div><div class="footer-label">Validation macro-F1 and validation loss · maximum 30 epochs</div>
 </section>
 
+<section class="slide" data-note="The expanded source set now contains 1,330 paired captures across 21 letters. Fourteen letters have 70 pairs and seven have 50, so the class counts are not fully balanced. The split was made at the original-sample level: 931 train, 199 validation, and 200 test. Only training images receive three conservative photometric copies; validation and test remain original captures.">
+  <div class="top"><b>07 · EXPANDED PERSONAL DATA</b><span>Updated source and augmentation split</span></div><h2>New captures raise the paired set to {original_sample_count:,}.</h2>
+  <div class="grid two" style="grid-template-columns:.9fr 1.1fr;align-items:stretch;margin-top:.45rem">
+    <div class="card"><div class="eyebrow teal">Original paired captures</div><div class="hero-stat teal">{original_sample_count:,}</div>
+      <div class="stat-label">image + landmark pairs · {class_count} letters</div>
+      <div class="kpis" style="grid-template-columns:repeat({class_distribution_columns},1fr)">{class_distribution_cards}</div>
+      <p class="small" style="margin-top:.8rem">Uneven class counts: {class_distribution_text}.</p>
+    </div>
+    <div class="card"><div class="eyebrow violet">Leakage-safe augmentation</div>
+      <div class="flow" style="grid-template-columns:repeat(3,1fr)">
+        <div class="flowbox"><div class="step">Train originals</div><strong>{augmentation_split['train_originals']:,}</strong><small>70% of pairs</small></div>
+        <div class="flowbox"><div class="step">Validation</div><strong>{augmentation_split['validation']:,}</strong><small>originals only</small></div>
+        <div class="flowbox"><div class="step">Test</div><strong>{augmentation_split['test']:,}</strong><small>originals only</small></div>
+      </div>
+      <p style="margin-top:1rem">Three mild brightness, color, gamma/noise, or blur variants per training image produce <b>{augmented_train_count:,}</b> training images.</p>
+      <p class="small">No geometric changes; landmarks stay paired. Horizontal flips are applied online with matching landmark reflection.</p>
+    </div>
+  </div><div class="footer-label">Split at original-pair level before augmentation · validation and test are untouched</div>
+</section>
+
+<section class="slide" data-note="These saved local-GPU reports use the expanded 1,330-pair augmentation split, with the same 200 original test pairs for all three model variants. Image-only scored 196 of 200; multimodal scored 197 of 200, a one-sample difference. The landmark-only MLP scored 41 of 200. These results do not establish performance on a new signer or recording session.">
+  <div class="top"><b>08 · AUGMENTED PERSONAL RESULTS</b><span>Updated run · held-out test n={augmentation_split['test']}</span></div><h2>Image and fusion models lead on the expanded set.</h2>
+  <div class="grid two" style="grid-template-columns:1.2fr .8fr;align-items:center;gap:1.35rem">
+    <div class="chart-card"><div class="chart">{augmented_chart}</div></div>
+    <div class="card"><div class="eyebrow">Updated test metrics</div><table><thead><tr><th>Approach</th><th>Model</th><th>Correct</th><th>Accuracy</th><th>Macro-F1</th></tr></thead><tbody>{''.join(augmented_rows)}</tbody></table>
+      <div class="callout" style="margin-top:1rem">Multimodal leads image-only by <b>one test sample</b> on this split.</div>
+    </div>
+  </div><div class="footer-label">Shared original-only test split · ROCm local GPU · checkpoints selected on validation data</div>
+</section>
+
+<section class="slide" data-note="Validation curves from the saved expanded-data reports. The models selected checkpoints at epochs 13, 7, and 10 respectively. Training variants never cross into validation or test. Strong metrics on this random sample split still do not show generalization across signers or sessions.">
+  <div class="top"><b>09 · AUGMENTED TRAINING</b><span>Updated run · validation curves</span></div><h2>Checkpoint selection uses validation, not test.</h2>
+  <div class="chart-card"><div class="chart">{augmented_curves}</div></div>
+  <div class="grid three" style="margin-top:.8rem">
+    <div class="card small"><span class="dot image_only"></span>Image-only best epoch: <b>{personal_augmented['image_only']['training_history']['best_epoch']}</b></div>
+    <div class="card small"><span class="dot landmarks_only"></span>Landmarks-only best epoch: <b>{personal_augmented['landmarks_only']['training_history']['best_epoch']}</b></div>
+    <div class="card small"><span class="dot multimodal"></span>Multimodal best epoch: <b>{personal_augmented['multimodal']['training_history']['best_epoch']}</b></div>
+  </div><div class="footer-label">Validation macro-F1 and loss · augmented training data only</div>
+</section>
+
 <section class="slide" data-note="Notebook 04 uses the dataset's training folder for model fitting and validation, then evaluates the separate test folder. The 34,714 training-folder images are stratified into 29,506 training and 5,208 validation examples. The original test folder has 11,548 images. This is a distinct dataset and protocol from the personal set.">
-  <div class="top"><b>07 · CNN-LIBRAS</b><span>Notebook 04 · image-only</span></div><h2>A larger image dataset. A perfect recorded score.</h2>
+  <div class="top"><b>10 · CNN-LIBRAS</b><span>Notebook 04 · image-only</span></div><h2>A larger image dataset. A perfect recorded score.</h2>
   <div class="grid two" style="grid-template-columns:.9fr 1.1fr;align-items:center">
     <div class="card"><div class="eyebrow gold">Dataset split</div>
       <div class="kpis" style="grid-template-columns:1fr 1fr"><div class="kpi"><strong>29,506</strong><span>Train</span></div><div class="kpi"><strong>5,208</strong><span>Validation</span></div><div class="kpi"><strong>11,548</strong><span>Test</span></div><div class="kpi"><strong>21</strong><span>Letters</span></div></div>
@@ -278,7 +440,7 @@ table{{width:100%;border-collapse:collapse;font-size:clamp(11px,.96vw,15px);marg
 </section>
 
 <section class="slide" data-note="This chart records training and validation loss alongside validation accuracy. The selected checkpoint is epoch 21. Perfect validation and test scores are consistent with each other, but they still need evaluation on a deduplicated, independent capture set.">
-  <div class="top"><b>08 · CNN-LIBRAS DYNAMICS</b><span>Validation-selected checkpoint · epoch {libras['best_epoch']}</span></div><h2>Validation reached 100% before the final epoch.</h2>
+  <div class="top"><b>11 · CNN-LIBRAS DYNAMICS</b><span>Validation-selected checkpoint · epoch {libras['best_epoch']}</span></div><h2>Validation reached 100% before the final epoch.</h2>
   <div class="chart-card"><div class="chart">{libras_curves}</div></div>
   <div class="grid three" style="margin-top:.9rem">
     <div class="card"><div class="eyebrow teal">Train split</div><h3>29,506 images</h3><p class="small">Optimization data</p></div>
@@ -288,7 +450,7 @@ table{{width:100%;border-collapse:collapse;font-size:clamp(11px,.96vw,15px);marg
 </section>
 
 <section class="slide" data-note="An exact SHA-256 comparison of the source training and test folders found 33 identical files across the split. That is 0.29% of the test set, so these copies alone do not account for all correct predictions. The audit did not check perceptual or near-duplicate images. The result remains promising but needs a deduplicated, signer/session-separated evaluation.">
-  <div class="top"><b>09 · VALIDITY CHECK</b><span>Perfect scores deserve an audit</span></div><h2>33 exact duplicates cross the source split.</h2>
+  <div class="top"><b>12 · VALIDITY CHECK</b><span>Perfect scores deserve an audit</span></div><h2>33 exact duplicates cross the source split.</h2>
   <div class="grid two" style="grid-template-columns:.75fr 1.25fr;align-items:center;margin-top:.4rem">
     <div class="card"><div class="eyebrow gold">SHA-256 file comparison</div><div class="hero-stat gold">33</div><div class="stat-label">identical image pairs: training ↔ test</div>
       <div class="kpis" style="grid-template-columns:1fr 1fr"><div class="kpi"><strong>0.29%</strong><span>of test images</span></div><div class="kpi"><strong>0</strong><span>within-split duplicates found</span></div></div>
@@ -301,39 +463,35 @@ table{{width:100%;border-collapse:collapse;font-size:clamp(11px,.96vw,15px);marg
   <div class="footer-label">Exact byte hashes only · near-duplicate audit not performed</div>
 </section>
 
-<section class="slide" data-note="Avoid ranking all five numbers as if they came from one benchmark. Phase A uses 210 examples from the same personal collection to select a candidate and then refits on all 1,050 samples. Notebook 03 has a 158-example test set. Notebook 04 has a large source test folder but exact duplicates. Each result answers a different question.">
-  <div class="top"><b>10 · CROSS-MODEL VIEW</b><span>Read the evaluation protocol with each score</span></div><h2>High scores, different evidence strength.</h2>
+<section class="slide" data-note="Avoid ranking all eight scores as if they came from one benchmark. Phase A and the original personal CNN run use the prior 1,050-pair collection. The augmented run evaluates 200 original pairs after expanding the source collection to 1,330. Notebook 04 uses a large source test folder with exact duplicates. Each result answers a different question.">
+  <div class="top"><b>13 · CROSS-MODEL VIEW</b><span>Read the evaluation protocol with each score</span></div><h2>High scores, different evidence strength.</h2>
   <div class="grid two" style="margin-top:.45rem;align-items:stretch">
     <div class="card"><table><thead><tr><th>Model</th><th>Score</th><th>Evaluation set</th></tr></thead><tbody>
-      <tr><td>SVM · landmarks</td><td class="teal"><b>96.67%</b></td><td>210 holdout · model selection</td></tr>
-      <tr><td>Image-only · personal</td><td class="teal"><b>96.84%</b></td><td>158 held-out test</td></tr>
-      <tr><td>Landmark MLP · personal</td><td class="coral"><b>25.32%</b></td><td>158 held-out test</td></tr>
-      <tr><td>Multimodal · personal</td><td class="violet"><b>97.47%</b></td><td>158 held-out test</td></tr>
-      <tr><td>Image-only · cnn-libras</td><td class="gold"><b>100.00%</b></td><td>11,548 source test</td></tr>
+      {''.join(cross_model_rows)}
     </tbody></table></div>
     <div class="card"><div class="eyebrow">Interpretation guardrails</div>
-      <ul><li>Datasets differ, so scores are not a single leaderboard.</li><li>The personal neural test set has only 158 samples.</li><li>The SVM score was used for selecting the candidate.</li><li>cnn-libras has 33 exact cross-split copies; near-duplicates remain unchecked.</li></ul>
+      <ul><li>Scores come from different test splits, so they are not one leaderboard.</li><li>The SVM and original personal CNN scores use the prior 1,050-pair run.</li><li>The updated personal test split has 200 samples but no signer/session holdout.</li><li>cnn-libras has 33 exact cross-split copies; near-duplicates remain unchecked.</li></ul>
     </div>
   </div><div class="footer-label">Accuracy shown · macro-F1 is reported alongside accuracy in model-specific slides</div>
 </section>
 
 <section class="slide" data-note="A defensible next experiment should hold out complete capture sessions or signers, deduplicate before splitting, and use repeated runs. Then assess both offline metrics and live webcam behavior. This will distinguish memorization of capture conditions from robust recognition.">
-  <div class="top"><b>11 · CONCLUSIONS</b><span>Next evaluation steps</span></div><h2>What we can claim now—and what to test next.</h2>
+  <div class="top"><b>14 · CONCLUSIONS</b><span>Next evaluation steps</span></div><h2>What we can claim now—and what to test next.</h2>
   <div class="grid two" style="margin-top:.35rem">
     <div class="card"><div class="eyebrow teal">Supported by current runs</div><ul>
-      <li>The Phase A RBF-SVM scored 96.67% accuracy on its stratified holdout.</li>
-      <li>Image-only and multimodal models performed similarly on personal data.</li>
-      <li>The landmark-only MLP underperformed the image-based approaches.</li>
+      <li>The updated personal set has 1,330 pairs; 14 letters have 70 pairs and seven have 50.</li>
+      <li>On the augmented 200-sample test split, multimodal scored 98.5%, one sample above image-only.</li>
+      <li>The landmark-only MLP remains substantially weaker in both recorded personal runs.</li>
       <li>cnn-libras reported a perfect test score in its current split.</li>
     </ul></div>
     <div class="card"><div class="eyebrow gold">Next experiments</div><ul>
-      <li>Deduplicate images before making train, validation, and test splits.</li>
+      <li>Train and evaluate the Phase A SVM against all 1,330 paired captures.</li>
       <li>Hold out a capture session or signer from all training data.</li>
       <li>Repeat evaluation across several random seeds or new sessions.</li>
       <li>Compare offline scores with a live webcam demo.</li>
     </ul></div>
   </div>
-  <div class="callout" style="margin-top:1rem">Best current personal candidate: multimodal, with a one-sample lead over image-only. Validate that lead on more independent data.</div>
+  <div class="callout" style="margin-top:1rem">The augmented run improves the reported image and fusion scores; its random test split still does not measure generalization to new sessions or signers.</div>
   <div class="footer-label">Scope: static alphabet only · J and Z are motion-based and excluded</div>
 </section>
 
@@ -341,14 +499,14 @@ table{{width:100%;border-collapse:collapse;font-size:clamp(11px,.96vw,15px);marg
   <div class="top"><b>APPENDIX · ARTIFACTS</b><span>Reproducibility</span></div><h2>Source reports and training curves.</h2>
   <div class="grid two" style="margin-top:.45rem">
     <div class="card"><div class="eyebrow">Phase A · SVM</div><p><b>Training and evaluation:</b><br>notebooks/02_landmarks_svm.ipynb</p><p><b>Saved model:</b><br>models/svm_model.pkl</p><p><b>Recorded result:</b><br>docs/feature/landmark-svm.md</p></div>
-    <div class="card"><div class="eyebrow violet">Phase C · local GPU</div><p><b>Personal comparison:</b><br>models/local_gpu/personal/model_comparison.json<br>model_comparison.csv · model_comparison.png</p><p><b>cnn-libras:</b><br>models/local_gpu/cnn-libras/cnn_libras_metrics.json<br>training_history.csv · training_curves.png · diagnostics.png</p></div>
+    <div class="card"><div class="eyebrow violet">Phase C · local GPU</div><p><b>Original personal run:</b><br>models/local_gpu/personal/model_comparison.json</p><p><b>Updated augmented run:</b><br>models/local_gpu/personal-augmented/model_comparison.json<br>data/personal-augmented/augmentation_summary.json</p><p><b>cnn-libras:</b><br>models/local_gpu/cnn-libras/cnn_libras_metrics.json</p></div>
   </div>
   <p class="small" style="margin-top:1.2rem">All CNN checkpoints were trained locally on AMD Radeon RX 6750 XT with ROCm 7.15.0. Report files and model checkpoints are local, gitignored artifacts.</p>
   <div class="footer-label">Presentation generated from saved project results</div>
 </section>
 
 </div>
-<div class="controls"><button id="prev" aria-label="Previous slide">←</button><span id="counter">1 / 13</span><div class="progress"><i id="bar"></i></div><button id="next" aria-label="Next slide">→</button><span>F fullscreen · N notes</span></div>
+<div class="controls"><button id="prev" aria-label="Previous slide">←</button><span id="counter">1 / 16</span><div class="progress"><i id="bar"></i></div><button id="next" aria-label="Next slide">→</button><span>F fullscreen · N notes</span></div>
 <script>
 const slides=[...document.querySelectorAll('.slide')];let current=0;
 function show(index){{current=Math.max(0,Math.min(slides.length-1,index));slides.forEach((s,i)=>s.classList.toggle('active',i===current));document.getElementById('counter').textContent=`${{current+1}} / ${{slides.length}}`;document.getElementById('bar').style.width=`${{100*(current+1)/slides.length}}%`;}}

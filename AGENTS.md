@@ -166,8 +166,8 @@ Personal recordings: `data/personal/<LETTER>/frame_XXXX.jpg` via `collect_data.p
 | Key | Action |
 |---|---|
 | `SPACE` | Capture current frame |
-| `n` | Skip to next letter |
+| `n` | Skip the current letter and move to the next selected letter |
 | `r` | Restart current letter (discard this run's frames) |
 | `q` | Quit |
 
-Resume from a specific letter: `python collect_data.py G`
+Running `python collect_data.py G` adds 50 samples to G only. Set the batch size with `--count`, for example `python collect_data.py G --count 20`. Running without a letter adds the default 50 samples to every letter. New files continue after the highest existing sample index; existing samples are preserved.
