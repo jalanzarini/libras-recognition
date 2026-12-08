@@ -27,9 +27,9 @@ LINE = "31465E"
 
 LETTERS = ("image_only", "landmarks_only", "multimodal")
 LABELS = {
-    "image_only": ("Image-only", "EfficientNet-B0", TEAL),
-    "landmarks_only": ("Landmarks-only", "Landmark MLP", CORAL),
-    "multimodal": ("Multimodal", "Images + landmarks", VIOLET),
+    "image_only": ("Somente imagem", "EfficientNet-B0", TEAL),
+    "landmarks_only": ("Somente pontos", "Rede de pontos da mão", CORAL),
+    "multimodal": ("Imagem + pontos", "Modelo multimodal", VIOLET),
 }
 
 PERSONAL_REPORT = ROOT / "models" / "local_gpu" / "personal" / "model_comparison.json"
@@ -58,6 +58,10 @@ def score_line(metrics: dict) -> tuple[str, str]:
     return f"{correct}/{total}", f"{metrics['accuracy'] * 100:.2f}%"
 
 
+def pt_percent(value: float) -> str:
+    return f"{value:.2f}%".replace(".", ",")
+
+
 class Slide:
     def __init__(self, number: int, section: str, title: str, minutes: str):
         self.number = number
@@ -67,13 +71,13 @@ class Slide:
         self.parts.append(self.rect(0, 0, SLIDE_W, 0.11, TEAL, "rect"))
         self.add_text(
             0.58, 0.28, 8.8, 0.24,
-            f"LIBRAS RECOGNITION   /   PROJECT JOURNEY   /   {number:02d}",
+            f"RECONHECIMENTO DE LIBRAS   /   JORNADA DO PROJETO   /   {number:02d}",
             10, TEAL, bold=True,
         )
         self.add_text(10.95, 0.28, 1.8, 0.24, minutes, 10, MUTED, align="r")
         self.add_text(0.58, 0.66, 12.2, 0.58, title, 27, INK, bold=True)
         self.add_text(0.58, 1.30, 12.1, 0.26, section, 12, MUTED)
-        self.add_text(0.58, 7.18, 9.4, 0.18, "10-MINUTE PROJECT OVERVIEW", 8, MUTED)
+        self.add_text(0.58, 7.18, 9.4, 0.18, "VISÃO GERAL DO PROJETO · 10 MINUTOS", 8, MUTED)
         self.add_text(11.95, 7.18, 0.8, 0.18, f"{number} / 7", 8, MUTED, align="r")
 
     def _next_id(self) -> int:
@@ -123,10 +127,10 @@ class Slide:
         for line in text.split("\n"):
             paragraphs.append(
                 f'<a:p><a:pPr algn="{align}" marL="0" indent="0"><a:buNone/></a:pPr>'
-                f'<a:r><a:rPr lang="en-US" sz="{size * 100}" b="{1 if bold else 0}" dirty="0">'
+                f'<a:r><a:rPr lang="pt-BR" sz="{size * 100}" b="{1 if bold else 0}" dirty="0">'
                 f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
                 f'<a:latin typeface="Aptos"/></a:rPr><a:t xml:space="preserve">{escape(line)}</a:t></a:r>'
-                f'<a:endParaRPr lang="en-US" sz="{size * 100}"/></a:p>'
+                f'<a:endParaRPr lang="pt-BR" sz="{size * 100}"/></a:p>'
             )
         self.parts.append(
             f'<p:sp><p:nvSpPr><p:cNvPr id="{shape_id}" name="Text {shape_id}"/>'
@@ -167,6 +171,37 @@ class Slide:
             margin=0.03,
         )
 
+    def metric_bar(
+        self,
+        x: float,
+        y: float,
+        width: float,
+        label: str,
+        value: float,
+        color: str,
+    ) -> None:
+        """Add a compact, editable 0–100% metric bar."""
+        label_width = 1.12
+        value_width = 0.78
+        track_x = x + label_width
+        track_width = width - label_width - value_width - 0.12
+        self.add_text(x, y - 0.03, label_width - 0.06, 0.31, label, 11, MUTED)
+        self.parts.append(self.rect(track_x, y + 0.04, track_width, 0.17, PANEL_LIGHT))
+        fill_width = track_width * max(0.0, min(100.0, value)) / 100.0
+        if fill_width > 0:
+            self.parts.append(self.rect(track_x, y + 0.04, fill_width, 0.17, color))
+        self.add_text(
+            track_x + track_width + 0.08,
+            y - 0.03,
+            value_width,
+            0.31,
+            pt_percent(value),
+            11,
+            INK,
+            bold=True,
+            align="r",
+        )
+
     def xml(self) -> str:
         shapes = "".join(self.parts)
         return f'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -189,7 +224,7 @@ def make_slide(number: int, section: str, title: str, minutes: str) -> Slide:
 
 slides: list[Slide] = []
 
-# 1 · Introduction (0:45)
+# 1 · Introdução (0:45)
 cover = Slide.__new__(Slide)
 cover.number = 1
 cover.parts = []
@@ -198,26 +233,26 @@ cover.parts.append(cover.rect(0, 0, SLIDE_W, SLIDE_H, NAVY, "rect"))
 cover.parts.append(cover.rect(0, 0, 0.16, SLIDE_H, TEAL, "rect"))
 cover.parts.append(cover.rect(8.75, 0.9, 3.8, 5.7, PANEL, "roundRect", 10000))
 cover.parts.append(cover.rect(9.12, 1.3, 3.05, 2.55, PANEL_LIGHT, "roundRect", 9000))
-cover.add_text(0.85, 0.72, 7.5, 0.35, "LIBRAS RECOGNITION", 14, TEAL, bold=True)
-cover.add_text(0.85, 1.55, 7.55, 1.28, "From hand pose\nto letter prediction", 34, INK, bold=True, valign="t")
-cover.add_text(0.88, 3.15, 7.2, 0.7, "A project journey through data collection,\nmodel experiments, and what we learned.", 19, MUTED, valign="t")
-cover.add_text(0.9, 4.55, 7.2, 0.35, "10-MINUTE OVERVIEW  ·  0:45 INTRO  ·  7 SLIDES", 12, GOLD, bold=True)
-cover.add_text(9.28, 1.52, 2.7, 0.35, "THE IDEA", 12, GOLD, bold=True, align="ctr")
-cover.add_text(9.32, 2.08, 2.65, 1.28, "Show a static\nLIBRAS hand sign.\nPredict its letter.", 20, INK, bold=True, align="ctr", valign="ctr")
+cover.add_text(0.85, 0.72, 7.5, 0.35, "RECONHECIMENTO DE LIBRAS", 14, TEAL, bold=True)
+cover.add_text(0.85, 1.55, 7.55, 1.28, "Do gesto da mão\nà previsão da letra", 34, INK, bold=True, valign="t")
+cover.add_text(0.88, 3.15, 7.2, 0.7, "Uma jornada de coleta de dados, experimentos\ncom modelos e aprendizados.", 19, MUTED, valign="t")
+cover.add_text(0.9, 4.55, 7.2, 0.35, "VISÃO GERAL EM 10 MINUTOS  ·  INTRODUÇÃO 0:45  ·  7 SLIDES", 12, GOLD, bold=True)
+cover.add_text(9.28, 1.52, 2.7, 0.35, "A IDEIA", 12, GOLD, bold=True, align="ctr")
+cover.add_text(9.32, 2.08, 2.65, 1.28, "Mostre um sinal\nestático de LIBRAS.\nO sistema prevê a letra.", 20, INK, bold=True, align="ctr", valign="ctr")
 cover.parts.append(cover.rect(9.45, 4.3, 0.62, 0.62, TEAL, "ellipse"))
 cover.parts.append(cover.rect(10.45, 4.3, 0.62, 0.62, VIOLET, "ellipse"))
 cover.parts.append(cover.rect(11.45, 4.3, 0.62, 0.62, GOLD, "ellipse"))
-cover.add_text(9.25, 5.12, 3.0, 0.62, "Collect  ·  Learn  ·  Compare", 12, MUTED, align="ctr")
-cover.add_text(0.88, 6.98, 7.5, 0.22, "Project results from the latest saved local training runs", 9, MUTED)
+cover.add_text(9.25, 5.12, 3.0, 0.62, "Coletar  ·  Treinar  ·  Comparar", 12, MUTED, align="ctr")
+cover.add_text(0.88, 6.98, 7.5, 0.22, "Resultados das execuções locais de treinamento mais recentes", 9, MUTED)
 slides.append(cover)
 
-# 2 · Journey overview (1:00)
-s = make_slide(2, "How the project grew from a webcam prototype into a model comparison", "A sequence of small experiments", "1:00")
+# 2 · Visão geral da jornada (1:00)
+s = make_slide(2, "Como o projeto evoluiu de um protótipo com webcam à comparação de modelos", "Uma sequência de pequenos experimentos", "1:00")
 journey = [
-    ("01", "Collect", "Capture hand crops\nand matching landmarks", TEAL),
-    ("02", "Build a baseline", "Use hand geometry\nwith an SVM", GOLD),
-    ("03", "Try image models", "Train CNNs on\npixels and landmarks", VIOLET),
-    ("04", "Compare", "Measure held-out\nletter predictions", CORAL),
+    ("01", "Coletar", "Gravar recortes da mão\ne pontos correspondentes", TEAL),
+    ("02", "Criar uma base", "Usar a forma da mão\ncom um SVM", GOLD),
+    ("03", "Testar redes", "Treinar modelos com\nimagens e pontos", VIOLET),
+    ("04", "Comparar", "Medir previsões de letras\nem exemplos separados", CORAL),
 ]
 for index, (number, heading, body, color) in enumerate(journey):
     x = 0.7 + index * 3.15
@@ -228,40 +263,43 @@ for index, (number, heading, body, color) in enumerate(journey):
     s.add_text(x + 0.2, 3.62, 2.3, 0.74, body, 15, MUTED, valign="t")
     if index < len(journey) - 1:
         s.add_text(x + 2.76, 3.2, 0.32, 0.35, "→", 19, GOLD, bold=True, align="ctr")
-s.add_text(0.9, 5.35, 11.5, 0.55, "Project goal: recognize one of 21 static LIBRAS letters from a hand shown to the camera.", 20, INK, bold=True, align="ctr")
+s.add_text(0.9, 5.35, 11.5, 0.55, "Objetivo: reconhecer 21 letras estáticas de LIBRAS usando a mão diante da câmera.", 20, INK, bold=True, align="ctr")
 slides.append(s)
 
-# 3 · SVM phase (1:45)
-s = make_slide(3, "Phase A · first working recognition baseline", "Start with the shape of the hand", "1:45")
-s.card(0.72, 2.0, 5.25, 3.45, "The approach", "Camera image\n↓\nMediaPipe hand landmarks\n↓\nSVM predicts a letter", TEAL, body_size=18)
+# 3 · Fase SVM (1:45)
+s = make_slide(3, "Fase A · primeira base funcional de reconhecimento", "Começar pela forma da mão", "1:45")
+s.card(0.72, 2.0, 5.25, 3.45, "A abordagem", "Imagem da câmera\n↓\nPontos da mão detectados pelo MediaPipe\n↓\nO SVM prevê a letra", TEAL, body_size=18)
 s.parts.append(s.rect(6.35, 2.0, 6.18, 3.45, PANEL, "roundRect"))
-s.add_text(6.75, 2.32, 5.35, 0.35, "EARLIER PERSONAL-DATA RUN", 11, GOLD, bold=True)
-s.add_text(6.7, 2.78, 5.45, 0.86, "96.67%", 43, TEAL, bold=True)
-s.add_text(6.78, 3.68, 5.2, 0.37, "accuracy on 210 held-out examples", 16, INK)
-s.add_text(6.78, 4.2, 5.2, 0.34, "96.66% macro-F1  ·  1,050 samples total", 14, MUTED)
-s.add_text(0.82, 5.82, 11.7, 0.68, "This was a useful first milestone. Score comes from an earlier 1,050-sample run; the SVM has not been reevaluated on today’s 1,330 captures.", 15, INK, valign="ctr")
+s.add_text(6.75, 2.32, 5.35, 0.35, "RESULTADO DA BASE PESSOAL ANTERIOR", 11, GOLD, bold=True)
+s.add_text(6.7, 2.78, 5.45, 0.86, "96,67%", 43, TEAL, bold=True)
+s.add_text(6.78, 3.68, 5.2, 0.37, "Acurácia em 210 exemplos de teste", 16, INK)
+s.add_text(6.78, 4.08, 5.2, 0.3, "1.050 amostras no conjunto", 12, MUTED)
+s.metric_bar(6.78, 4.48, 5.28, "Acurácia", 96.67, TEAL)
+s.metric_bar(6.78, 4.91, 5.28, "F1 macro", 96.66, VIOLET)
+s.add_text(0.82, 5.82, 11.7, 0.68, "Um primeiro marco útil. A pontuação vem de uma execução anterior com 1.050 amostras; o SVM ainda não foi reavaliado nas 1.330 capturas atuais.", 15, INK, valign="ctr")
 slides.append(s)
 
-# 4 · cnn-libras (1:30)
-s = make_slide(4, "Phase C · train an image model on a larger public dataset", "CNN-LIBRAS: strong score, careful interpretation", "1:30")
-s.add_text(0.85, 2.02, 5.5, 0.58, "The model learns from hand-crop pixels only.", 21, INK, bold=True)
-s.add_text(0.88, 2.78, 5.4, 0.55, "CNN-LIBRAS provides 21 letter classes and a much larger image set.", 16, MUTED, valign="t")
-for i, (value, label) in enumerate((("29,506", "training images"), ("5,208", "validation images"), ("11,548", "test images"))):
+# 4 · CNN-LIBRAS (1:30)
+s = make_slide(4, "Fase C · treinar um modelo visual com uma base pública maior", "CNN-LIBRAS: resultado alto, leitura cuidadosa", "1:30")
+s.add_text(0.85, 2.02, 5.5, 0.58, "O modelo aprende apenas com os pixels dos recortes da mão.", 21, INK, bold=True)
+s.add_text(0.88, 2.78, 5.4, 0.55, "A CNN-LIBRAS reúne 21 classes de letras e muitas imagens.", 16, MUTED, valign="t")
+for i, (value, label) in enumerate((("29.506", "imagens de treino"), ("5.208", "imagens de validação"), ("11.548", "imagens de teste"))):
     x = 0.78 + i * 1.78
     s.parts.append(s.rect(x, 4.15, 1.62, 1.0, PANEL_LIGHT))
     s.add_text(x + 0.08, 4.28, 1.45, 0.34, value, 17, INK, bold=True, align="ctr")
     s.add_text(x + 0.08, 4.69, 1.45, 0.24, label, 9, MUTED, align="ctr")
 s.parts.append(s.rect(6.55, 2.05, 5.85, 3.42, PANEL))
-s.add_text(6.95, 2.4, 5.0, 0.32, "REPORTED HELD-OUT TEST SCORE", 11, GOLD, bold=True, align="ctr")
+s.add_text(6.95, 2.4, 5.0, 0.32, "RESULTADO REPORTADO NO TESTE", 11, GOLD, bold=True, align="ctr")
 s.add_text(6.9, 2.92, 5.1, 0.95, "100%", 48, TEAL, bold=True, align="ctr")
-s.add_text(6.9, 3.93, 5.1, 0.65, "accuracy  ·  macro-F1", 18, INK, align="ctr")
-s.add_text(6.9, 4.64, 5.1, 0.4, "Best checkpoint: epoch 21", 13, MUTED, align="ctr")
-s.add_text(0.82, 5.83, 11.7, 0.65, "Caution: a file-hash review found 33 exact duplicates across the source training and test folders. Deduplicate and retest before treating 100% as general performance.", 14, INK, valign="ctr")
+s.add_text(6.9, 3.88, 5.1, 0.35, "Época com melhor resultado: 21", 12, MUTED, align="ctr")
+s.metric_bar(6.92, 4.38, 5.0, "Acurácia", 100.0, TEAL)
+s.metric_bar(6.92, 4.82, 5.0, "F1 macro", 100.0, VIOLET)
+s.add_text(0.82, 5.83, 11.7, 0.65, "Uma revisão por hash encontrou 33 imagens duplicadas entre treino e teste. Remova duplicatas e avalie novamente antes de interpretar 100% como desempenho geral.", 14, INK, valign="ctr")
 slides.append(s)
 
-# 5 · Personal dataset growth (1:30)
-s = make_slide(5, "Personal recordings · paired hand crops and landmarks", "More examples, plus safer augmentation", "1:30")
-timeline = ((0.95, "1,050", "starting pairs", TEAL), (4.95, "+280", "new captures", GOLD), (8.95, "1,330", "current pairs", VIOLET))
+# 5 · Crescimento da base pessoal (1:30)
+s = make_slide(5, "Gravações pessoais · recortes da mão pareados com pontos", "Mais exemplos e aumento de dados controlado", "1:30")
+timeline = ((0.95, "1.050", "pares iniciais", TEAL), (4.95, "+280", "novas capturas", GOLD), (8.95, "1.330", "pares atuais", VIOLET))
 for x, value, label, color in timeline:
     s.parts.append(s.rect(x, 2.05, 3.05, 1.25, PANEL))
     s.parts.append(s.rect(x, 2.05, 0.08, 1.25, color, "rect"))
@@ -269,40 +307,50 @@ for x, value, label, color in timeline:
     s.add_text(x + 0.25, 2.76, 2.5, 0.3, label, 13, MUTED)
 s.add_text(4.18, 2.42, 0.6, 0.34, "→", 22, GOLD, bold=True, align="ctr")
 s.add_text(8.18, 2.42, 0.6, 0.34, "→", 22, GOLD, bold=True, align="ctr")
-s.card(0.82, 3.78, 5.55, 1.75, "Balanced evaluation split", "931 train originals  ·  199 validation\n200 test originals", TEAL, body_size=17)
-s.card(6.75, 3.78, 5.55, 1.75, "Augmentation", "Three mild image variations per training capture.\nValidation and test remain untouched.", VIOLET, body_size=15)
-s.add_text(0.92, 5.93, 11.4, 0.58, "Current class counts: 7 letters have 50 pairs; 14 letters have 70. The model comparison uses the same 200 original test captures.", 14, INK, valign="ctr")
+s.card(0.82, 3.78, 5.55, 1.75, "Divisão para avaliação", "Treino: 931  ·  Validação: 199\nTeste: 200 imagens originais", TEAL, body_size=15)
+s.card(6.75, 3.78, 5.55, 1.75, "Aumento de dados", "Três variações leves para cada imagem de treino.\nValidação e teste permanecem sem alterações.", VIOLET, body_size=15)
+s.add_text(0.92, 5.93, 11.4, 0.58, "Na base atual, 7 letras têm 50 pares e 14 têm 70. Os testes têm tamanhos diferentes: 158 exemplos na base pessoal e 200 na aumentada.", 14, INK, valign="ctr")
 slides.append(s)
 
-# 6 · Personal results comparison (2:00)
-s = make_slide(6, "Personal CNN experiments · image-only, landmarks-only, and both", "The updated split favors image-based models", "2:00")
-s.add_text(0.85, 1.83, 4.6, 0.32, "ACCURACY / MACRO-F1", 11, GOLD, bold=True)
-s.add_text(6.45, 1.83, 2.2, 0.32, "PERSONAL", 11, TEAL, bold=True, align="ctr")
-s.add_text(9.0, 1.83, 3.1, 0.32, "PERSONAL AUGMENTED", 11, VIOLET, bold=True, align="ctr")
-s.add_text(6.45, 2.18, 2.2, 0.34, "1,050 pairs · n=158", 11, MUTED, align="ctr")
-s.add_text(9.0, 2.18, 3.1, 0.34, "1,330 pairs · n=200", 11, MUTED, align="ctr")
-for i, key in enumerate(LETTERS):
-    label, model, color = LABELS[key]
-    metrics_old = metrics_for(personal, key)
-    metrics_new = metrics_for(augmented, key)
-    y = 2.78 + i * 0.92
-    s.parts.append(s.rect(0.78, y - 0.06, 11.75, 0.76, PANEL if i % 2 == 0 else "101D2D"))
-    s.parts.append(s.rect(0.78, y - 0.06, 0.07, 0.76, color, "rect"))
-    s.add_text(1.02, y + 0.01, 2.32, 0.31, label, 15, INK, bold=True)
-    s.add_text(1.02, y + 0.34, 2.9, 0.25, model, 10, MUTED)
-    old_line = f"{metrics_old['accuracy']*100:.2f}% / {metrics_old['macro_f1']*100:.2f}%"
-    new_line = f"{metrics_new['accuracy']*100:.2f}% / {metrics_new['macro_f1']*100:.2f}%"
-    s.add_text(6.35, y + 0.1, 2.4, 0.38, old_line, 17, INK, bold=True, align="ctr")
-    s.add_text(9.0, y + 0.1, 2.95, 0.38, new_line, 17, color, bold=True, align="ctr")
-s.add_text(0.92, 5.73, 11.55, 0.83, "The multimodal model got 197/200 correct; image-only got 196/200. That one-sample gap is small. Test sets differ in size, so this is a progress signal, not a controlled before/after comparison.", 13, INK, valign="ctr")
+# 6 · Comparação dos resultados pessoais (2:00)
+s = make_slide(6, "Experimentos pessoais · somente imagem, somente pontos e combinação", "Imagem e combinação tiveram melhor resultado", "2:00")
+s.add_text(0.82, 1.82, 11.7, 0.32, "Acurácia e F1 macro nos conjuntos de teste · Pessoal: n=158  |  Pessoal com aumento: n=200", 12, MUTED)
+
+def comparison_chart(slide: Slide, x: float, title: str, metric_key: str) -> None:
+    width = 5.85
+    slide.parts.append(slide.rect(x, 2.22, width, 3.32, PANEL))
+    slide.add_text(x + 0.2, 2.35, width - 0.4, 0.32, title, 15, GOLD, bold=True)
+    slide.parts.append(slide.rect(x + 0.22, 2.82, 0.15, 0.15, TEAL, "rect"))
+    slide.add_text(x + 0.43, 2.77, 1.45, 0.24, "Pessoal", 10, MUTED)
+    slide.parts.append(slide.rect(x + 2.14, 2.82, 0.15, 0.15, VIOLET, "rect"))
+    slide.add_text(x + 2.35, 2.77, 2.2, 0.24, "Com aumento", 10, MUTED)
+    for index, key in enumerate(LETTERS):
+        label, _, _ = LABELS[key]
+        old_value = metrics_for(personal, key)[metric_key] * 100
+        new_value = metrics_for(augmented, key)[metric_key] * 100
+        y = 3.18 + index * 0.72
+        slide.add_text(x + 0.18, y + 0.11, 1.1, 0.3, label, 10, INK, bold=True)
+        track_x = x + 1.34
+        track_width = 3.48
+        value_x = x + 4.89
+        slide.parts.append(slide.rect(track_x, y + 0.02, track_width, 0.15, PANEL_LIGHT))
+        slide.parts.append(slide.rect(track_x, y + 0.02, track_width * old_value / 100, 0.15, TEAL))
+        slide.add_text(value_x, y - 0.035, 0.78, 0.25, pt_percent(old_value), 9, INK, bold=True, align="r")
+        slide.parts.append(slide.rect(track_x, y + 0.31, track_width, 0.15, PANEL_LIGHT))
+        slide.parts.append(slide.rect(track_x, y + 0.31, track_width * new_value / 100, 0.15, VIOLET))
+        slide.add_text(value_x, y + 0.255, 0.78, 0.25, pt_percent(new_value), 9, INK, bold=True, align="r")
+
+comparison_chart(s, 0.72, "ACURÁCIA", "accuracy")
+comparison_chart(s, 6.78, "F1 MACRO", "macro_f1")
+s.add_text(0.92, 5.75, 11.5, 0.9, "No teste aumentado, o modelo combinado acertou 197/200 exemplos; o modelo só com imagens acertou 196/200. A diferença é de um exemplo. Como os tamanhos dos testes diferem, os resultados indicam progresso, mas não são uma comparação controlada.", 12, INK, valign="ctr")
 slides.append(s)
 
-# 7 · Takeaways (1:30)
-s = make_slide(7, "Project status · what the experiments show", "A promising prototype, with clear next steps", "1:30")
-s.card(0.78, 2.0, 3.82, 2.65, "What worked", "Image-only and multimodal models performed best on the latest personal test split.", TEAL, body_size=16)
-s.card(4.78, 2.0, 3.82, 2.65, "What needs care", "Landmarks-only scores stayed low. Perfect CNN-LIBRAS results need a clean duplicate-free test.", GOLD, body_size=16)
-s.card(8.78, 2.0, 3.82, 2.65, "What comes next", "Update the SVM on current data; test all models on a separate signing session.", VIOLET, body_size=16)
-s.add_text(0.92, 5.25, 11.5, 0.68, "The journey is still open: improve data coverage, validate outside the training setup, then assess the live webcam experience.", 19, INK, bold=True, align="ctr")
+# 7 · Conclusões (1:30)
+s = make_slide(7, "Situação do projeto · o que os experimentos mostram", "Um protótipo promissor e próximos passos claros", "1:30")
+s.card(0.78, 2.0, 3.82, 2.65, "O que funcionou", "Os modelos de imagem e combinado tiveram melhor resultado no teste pessoal mais recente.", TEAL, body_size=16)
+s.card(4.78, 2.0, 3.82, 2.65, "O que exige cuidado", "O modelo só com pontos teve resultado baixo. O 100% na CNN-LIBRAS precisa de um teste sem duplicatas.", GOLD, body_size=15)
+s.card(8.78, 2.0, 3.82, 2.65, "Próximos passos", "Atualizar o SVM com os dados atuais e testar todos os modelos em outra sessão de gravação.", VIOLET, body_size=15)
+s.add_text(0.92, 5.25, 11.5, 0.68, "O trabalho continua: ampliar os dados, validar em uma sessão independente e avaliar a experiência com a webcam ao vivo.", 19, INK, bold=True, align="ctr")
 slides.append(s)
 
 
@@ -328,13 +376,13 @@ def relationships(items: list[tuple[str, str, str]]) -> str:
 
 def presentation_xml() -> str:
     slide_ids = "".join(
-        f'<p:sldId id="{255 + index}" r:id="rId{index + 1}"/>'
+        f'<p:sldId id="{255 + index}" r:id="rId{index + 2}"/>'
         for index in range(len(slides))
     )
     return f'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
-<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId{len(slides) + 1}"/></p:sldMasterIdLst><p:sldIdLst>{slide_ids}</p:sldIdLst>
-<p:sldSz cx="12192000" cy="6858000" type="screen16x9"/><p:notesSz cx="6858000" cy="9144000"/><p:defaultTextStyle><a:defPPr><a:defRPr lang="en-US"/></a:defPPr></p:defaultTextStyle></p:presentation>'''
+<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>{slide_ids}</p:sldIdLst>
+<p:sldSz cx="12192000" cy="6858000" type="screen16x9"/><p:notesSz cx="6858000" cy="9144000"/><p:defaultTextStyle><a:defPPr><a:defRPr lang="pt-BR"/></a:defPPr></p:defaultTextStyle></p:presentation>'''
 
 
 def content_types() -> str:
@@ -356,7 +404,7 @@ def master_xml() -> str:
 <p:cSld name="Master"><p:spTree>{empty_group()}</p:spTree></p:cSld>
 <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
 <p:sldLayoutIdLst><p:sldLayoutId id="1" r:id="rId1"/></p:sldLayoutIdLst>
-<p:txStyles><p:titleStyle><a:lvl1pPr><a:defRPr sz="3400" b="1"/></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr><a:defRPr sz="1800"/></a:lvl1pPr></p:bodyStyle><p:otherStyle><a:defPPr><a:defRPr lang="en-US"/></a:defPPr></p:otherStyle></p:txStyles></p:sldMaster>'''
+<p:txStyles><p:titleStyle><a:lvl1pPr><a:defRPr sz="3400" b="1"/></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr><a:defRPr sz="1800"/></a:lvl1pPr></p:bodyStyle><p:otherStyle><a:defPPr><a:defRPr lang="pt-BR"/></a:defPPr></p:otherStyle></p:txStyles></p:sldMaster>'''
 
 
 def layout_xml() -> str:
@@ -366,7 +414,7 @@ def layout_xml() -> str:
 
 def theme_xml() -> str:
     return '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="LIBRAS Journey">
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Jornada LIBRAS">
 <a:themeElements><a:clrScheme name="LIBRAS"><a:dk1><a:srgbClr val="0B1422"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="152438"/></a:dk2><a:lt2><a:srgbClr val="F4F7FB"/></a:lt2><a:accent1><a:srgbClr val="4BD6C4"/></a:accent1><a:accent2><a:srgbClr val="FF8D72"/></a:accent2><a:accent3><a:srgbClr val="A995FF"/></a:accent3><a:accent4><a:srgbClr val="F4C56A"/></a:accent4><a:accent5><a:srgbClr val="31465E"/></a:accent5><a:accent6><a:srgbClr val="AAB9CC"/></a:accent6><a:hlink><a:srgbClr val="4BD6C4"/></a:hlink><a:folHlink><a:srgbClr val="A995FF"/></a:folHlink></a:clrScheme>
 <a:fontScheme name="Aptos"><a:majorFont><a:latin typeface="Aptos Display"/></a:majorFont><a:minorFont><a:latin typeface="Aptos"/></a:minorFont></a:fontScheme>
 <a:fmtScheme name="LIBRAS"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"/></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"/></a:gs></a:gsLst><a:lin ang="0" scaled="1"/></a:gradFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/></a:ln><a:ln w="12700"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/></a:ln><a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements>
@@ -388,11 +436,11 @@ def write_pptx() -> None:
             ),
         )
         presentation_rels = [
+            ("rId1", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster", "slideMasters/slideMaster1.xml")
+        ]
+        presentation_rels.extend(
             (f"rId{index + 1}", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide", f"slides/slide{index}.xml")
             for index in range(1, len(slides) + 1)
-        ]
-        presentation_rels.append(
-            (f"rId{len(slides) + 1}", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster", "slideMasters/slideMaster1.xml")
         )
         package.writestr("ppt/presentation.xml", presentation_xml())
         package.writestr("ppt/_rels/presentation.xml.rels", relationships(presentation_rels))
@@ -424,7 +472,7 @@ def write_pptx() -> None:
             )
         package.writestr(
             "docProps/core.xml",
-            '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>LIBRAS Recognition — Project Journey</dc:title><dc:subject>10-minute project overview</dc:subject><dc:creator>LIBRAS Recognition project</dc:creator></cp:coreProperties>''',
+            '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Reconhecimento de LIBRAS — Jornada do projeto</dc:title><dc:subject>Visão geral do projeto em 10 minutos</dc:subject><dc:creator>Projeto de Reconhecimento de LIBRAS</dc:creator></cp:coreProperties>''',
         )
         package.writestr(
             "docProps/app.xml",
